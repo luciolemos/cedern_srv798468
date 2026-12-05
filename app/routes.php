@@ -21,6 +21,7 @@ use App\Application\Actions\Admin\AdminBookshopBookExportCsvAction;
 use App\Application\Actions\Admin\AdminBookshopBookFormPageAction;
 use App\Application\Actions\Admin\AdminBookshopBookListPageAction;
 use App\Application\Actions\Admin\AdminBookshopBookLotsPageAction;
+use App\Application\Actions\Admin\AdminBookshopBookPdfAction;
 use App\Application\Actions\Admin\AdminBookshopBookViewPageAction;
 use App\Application\Actions\Admin\AdminBookshopCollectionFormPageAction;
 use App\Application\Actions\Admin\AdminBookshopCollectionListPageAction;
@@ -108,6 +109,7 @@ use App\Application\Actions\Page\FraternalServicePageAction;
 use App\Application\Actions\Page\HomePageAction;
 use App\Application\Actions\Page\LibraryPageAction;
 use App\Application\Actions\Page\StoreBazaarPageAction;
+use App\Application\Actions\Page\StoreBookshopBookPdfAction;
 use App\Application\Actions\Page\StoreBookshopIiPageAction;
 use App\Application\Actions\Page\StoreBookshopPageAction;
 use App\Application\Actions\Page\StorePageAction;
@@ -309,6 +311,7 @@ return function (App $app) {
     $app->get('/loja', StorePageAction::class);
     $app->get('/loja/bazar', StoreBazaarPageAction::class);
     $app->get('/loja/livraria', StoreBookshopIiPageAction::class);
+    $app->get('/loja/livraria/{slug}/pdf', StoreBookshopBookPdfAction::class);
     $app->get('/loja/livraria-ii', function (Request $request, Response $response) {
         $queryString = trim($request->getUri()->getQuery());
         $target = '/loja/livraria' . ($queryString !== '' ? '?' . $queryString : '');
@@ -426,6 +429,8 @@ return function (App $app) {
         $group->map(['GET', 'POST'], '/livraria/acervo/novo', AdminBookshopBookFormPageAction::class)
             ->add($panelBookshopAccessMiddleware);
         $group->get('/livraria/acervo/{id}/lotes', AdminBookshopBookLotsPageAction::class)
+            ->add($panelBookshopAccessMiddleware);
+        $group->get('/livraria/acervo/{id}/pdf', AdminBookshopBookPdfAction::class)
             ->add($panelBookshopAccessMiddleware);
         $group->get('/livraria/acervo/{id}', AdminBookshopBookViewPageAction::class)
             ->add($panelBookshopAccessMiddleware);

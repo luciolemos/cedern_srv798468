@@ -6,6 +6,8 @@ namespace App\Application\Actions\Admin;
 
 use App\Application\Actions\Page\AbstractPageAction;
 use App\Domain\Member\MemberAuthRepository;
+use App\Support\ContributionParticipation;
+use App\Support\InstitutionalRole;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 use Psr\Log\LoggerInterface;
@@ -28,7 +30,8 @@ class AdminMemberUsersPageAction extends AbstractPageAction
     private const INSTITUTIONAL_ROLE_OPTIONS = [
         'Presidente CEDE',
         'Vice-presidente CEDE',
-        'Secretário',
+        '1º Secretário',
+        '2º Secretário',
         'Diretor de Finanças',
         'Diretor de Eventos',
         'Diretor de Patrimônio',
@@ -59,8 +62,9 @@ class AdminMemberUsersPageAction extends AbstractPageAction
     ];
 
     private const CONTRIBUTOR_FILTER_OPTIONS = [
-        'yes' => 'Contribui',
-        'no' => 'Não contribui',
+        'yes' => 'Participa',
+        'no' => 'Não participa',
+        'undeclared' => 'Não declarou',
     ];
 
     private MemberAuthRepository $memberAuthRepository;
@@ -84,7 +88,9 @@ class AdminMemberUsersPageAction extends AbstractPageAction
         $selectedStatusFilter = strtolower(trim((string) ($queryParams['status_filter'] ?? '')));
         $selectedAssociationStatusFilter = strtolower(trim((string) ($queryParams['association_status_filter'] ?? '')));
         $selectedContributorFilter = strtolower(trim((string) ($queryParams['contributor_filter'] ?? '')));
-        $selectedInstitutionalRoleFilter = trim((string) ($queryParams['institutional_role_filter'] ?? ''));
+        $selectedInstitutionalRoleFilter = InstitutionalRole::normalize(
+            trim((string) ($queryParams['institutional_role_filter'] ?? ''))
+        ) ?? '';
 
         $users = [];
         $roles = [];
@@ -148,8 +154,9 @@ class AdminMemberUsersPageAction extends AbstractPageAction
                 'former' => 'Desligado',
                 default => 'Solicitante',
             };
-            $user['is_contributor'] = (int) ($user['is_contributor'] ?? 0);
-            $user['contributor_label'] = $user['is_contributor'] === 1 ? 'Sim' : 'Não';
+            $user['institutional_role'] = InstitutionalRole::normalize((string) ($user['institutional_role'] ?? '')) ?? '';
+            $user['is_contributor'] = ContributionParticipation::normalize($user['is_contributor'] ?? null);
+            $user['contributor_label'] = ContributionParticipation::label($user['is_contributor']);
             $user['role_name_display'] = $this->resolveRoleNameDisplay($user);
 
             return $user;
@@ -157,7 +164,7 @@ class AdminMemberUsersPageAction extends AbstractPageAction
 
         $institutionalRoleFilterOptions = self::INSTITUTIONAL_ROLE_OPTIONS;
         foreach ($users as $user) {
-            $role = trim((string) ($user['institutional_role'] ?? ''));
+            $role = trim((string) $user['institutional_role']);
             if ($role !== '' && !in_array($role, $institutionalRoleFilterOptions, true)) {
                 $institutionalRoleFilterOptions[] = $role;
             }
@@ -238,8 +245,15 @@ class AdminMemberUsersPageAction extends AbstractPageAction
         if ($selectedContributorFilter !== '') {
             $users = array_values(array_filter(
                 $users,
-                static fn (array $user): bool =>
-                    ((int) $user['is_contributor'] === 1) === ($selectedContributorFilter === 'yes')
+                static function (array $user) use ($selectedContributorFilter): bool {
+                    $contributorState = ContributionParticipation::normalize($user['is_contributor'] ?? null);
+
+                    return match ($selectedContributorFilter) {
+                        'yes' => $contributorState === 1,
+                        'no' => $contributorState === 0,
+                        'undeclared' => $contributorState === null,
+                    };
+                }
             ));
         }
 
@@ -247,7 +261,7 @@ class AdminMemberUsersPageAction extends AbstractPageAction
             $users = array_values(array_filter(
                 $users,
                 static fn (array $user): bool =>
-                    trim((string) ($user['institutional_role'] ?? '')) === $selectedInstitutionalRoleFilter
+                    trim((string) $user['institutional_role']) === $selectedInstitutionalRoleFilter
             ));
         }
 
@@ -269,7 +283,7 @@ class AdminMemberUsersPageAction extends AbstractPageAction
                         (string) ($user['email'] ?? ''),
                         (string) ($user['status'] ?? ''),
                         (string) $user['role_name_display'],
-                        (string) ($user['institutional_role'] ?? ''),
+                        (string) $user['institutional_role'],
                         (string) $user['member_type_label'],
                         (string) $user['association_status_label'],
                         (string) $user['contributor_label'],
@@ -309,8 +323,8 @@ class AdminMemberUsersPageAction extends AbstractPageAction
             $user['phone_mobile_display'] = $this->formatMobilePhone((string) ($user['phone_mobile'] ?? ''));
             $user['phone_landline_display'] = $this->formatLandlinePhone((string) ($user['phone_landline'] ?? ''));
             $user['status_label'] = $this->resolveAccessStatusLabel((string) ($user['status'] ?? ''));
-            $user['institutional_role_display'] = trim((string) ($user['institutional_role'] ?? '')) !== ''
-                ? trim((string) ($user['institutional_role'] ?? ''))
+            $user['institutional_role_display'] = trim((string) $user['institutional_role']) !== ''
+                ? trim((string) $user['institutional_role'])
                 : '-';
 
             return $user;
@@ -660,6 +674,7 @@ class AdminMemberUsersPageAction extends AbstractPageAction
             'blocked_count' => 0,
             'contributor_count' => 0,
             'non_contributor_count' => 0,
+            'undeclared_contributor_count' => 0,
             'institutional_role_count' => 0,
             'without_institutional_role_count' => 0,
         ];
@@ -683,10 +698,13 @@ class AdminMemberUsersPageAction extends AbstractPageAction
                 $summary['pending_count']++;
             }
 
-            if ((int) ($user['is_contributor'] ?? 0) === 1) {
+            $contributorState = ContributionParticipation::normalize($user['is_contributor'] ?? null);
+            if ($contributorState === 1) {
                 $summary['contributor_count']++;
-            } else {
+            } elseif ($contributorState === 0) {
                 $summary['non_contributor_count']++;
+            } else {
+                $summary['undeclared_contributor_count']++;
             }
 
             if (trim((string) ($user['institutional_role'] ?? '')) !== '') {
